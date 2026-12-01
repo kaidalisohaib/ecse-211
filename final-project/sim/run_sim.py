@@ -112,7 +112,10 @@ def pour_check(core, p2, spec, pours):
     px, py = x + k * f[0], y + k * f[1]
     mx, my = g["mid_cm"]
     cos_a = max(-1.0, min(1.0, pour_v[0] * out_v[0] + pour_v[1] * out_v[1]))
-    return {"side": side, "angle_err": round(math.degrees(math.acos(cos_a)), 1),
+    ang = math.degrees(math.acos(cos_a))
+    if side != "BACK":                         # the intended turn before a side pour (POUR_TURN_DEG)
+        ang = max(0.0, ang - getattr(p2, "POUR_TURN_DEG", 0.0))   # 0 up to the full turn (it turns less near a house)
+    return {"side": side, "angle_err": round(ang, 1),
             "off_along": round((px - mx) * edge_v[0] + (py - my) * edge_v[1], 2),
             "axle_to_edge": round((mx - x) * out_v[0] + (my - y) * out_v[1], 2), "n": len(pours)}
 

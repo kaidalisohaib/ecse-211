@@ -75,6 +75,12 @@ TURN_LANE_RUN_CM = 25.0           # side-pour drop-off: the last run is at least
                                   # to reach its lane: the edge lane, or the lane off a house beside the tile
 LANE_MISS_CM = 1.0                # ...when it starts more than this off its lane (the arc onto it couldn't end there)
 DROP_REVERSE_EST_SEC = 3.0        # time estimate for that reverse (sim: 1.8 s back + the longer run)
+POUR_TURN_DEG = 30.0              # Just before tipping, turn right in place by this many degrees (left pour; a right
+                                  # pour turns left) so the bin, behind the axle, swings out over the table edge and
+                                  # more snow lands in the bucket. Turns back after the pour. 0 = off. Turns less if
+                                  # the robot's corners would hit a house (the next tile along the edge)
+POUR_TURN_SEC_EST = 3.1           # Time estimate (s) for that turn and the turn back (sim: +3.1 s)
+POUR_TURN_CLEAR_CM = 1.0          # ...keeping the robot outline at least this far (cm) from every house while turning
 POUR_SHIFT_DPS = 120              # "direct": the move along the edge after the 90 deg turn
 BACK_OUT_DPS = 220                # reversing straight out of the street when the watchdog cuts the sweep short
 BACK_OUT_SEC_PER_TILE = 4.6       # time estimate for that reverse (slower than EST_SEC_PER_TILE)
@@ -115,7 +121,8 @@ def finish_seconds(tile, plan, blocked, known) -> float:
         if via_back:
             t_home = min(t_home, BACK_OUT_SEC_PER_TILE + estimate_path_seconds(via_back, h))
     path = to_pre + list(plan.get("via", [])) + [plan["dropoff_tile"]]
-    return estimate_path_seconds(path) + turn + core.EST_DUMP_SEC + t_home + core.EST_HOME_STEP_SEC
+    pour_turn = POUR_TURN_SEC_EST if POUR_TURN_DEG > 0 and plan and plan.get("side") in ("LEFT", "RIGHT") else 0.0
+    return estimate_path_seconds(path) + turn + core.EST_DUMP_SEC + pour_turn + t_home + core.EST_HOME_STEP_SEC
 
 
 def _cm_per_sec(dps):
@@ -342,13 +349,52 @@ def drive_to_dump_and_pour(current, plan, blocked, known, _tries=3):
         if abs(off) > 0.5:
             core.drive_straight_distance(abs(off), forward=off > 0, hold_heading=h, speed_dps=POUR_SHIFT_DPS)
     stop_intake_roller()
+    turned = 0.0
+    if POUR_TURN_DEG > 0 and plan["side"] in ("LEFT", "RIGHT"):
+        # Left pour: a right turn swings the rear (the bin) toward the edge. Right pour: the mirror image.
+        sign = 1.0 if plan["side"] == "LEFT" else -1.0
+        turned = pour_turn_angle(plan["final_heading"], sign, blocked)
+        if turned < POUR_TURN_DEG:
+            print(f"[DROP-OFF] a house is close: turning {turned:.0f} deg before the pour instead of {POUR_TURN_DEG:.0f}")
+        if turned > 0:
+            turn_to((plan["final_heading"] + sign * turned) % 360.0)
     dump_snow_payload(plan["side"])
+    if turned:
+        turn_to(float(plan["final_heading"]))
     # After a BACK pour the robot faces inland and turns in place next: stop EDGE_LANE_SHIFT_CM toward the table
     # edge (that side is open), away from the inland tile, which Phase 1 may never have seen (sim u_reversed:
     # an unseen house there, the funnel hit it turning on the centre).
     recentre_along(plan["dropoff_tile"], plan["final_heading"], blocked,
                    -EDGE_LANE_SHIFT_CM if plan["side"] == "BACK" else None)
     return tile
+
+
+def pour_turn_angle(heading, sign, blocked) -> float:
+    """Largest turn (deg, up to POUR_TURN_DEG, in 5 deg steps) from `heading` toward `sign` (+1 right, -1 left)
+    that keeps the Phase 2 outline POUR_TURN_CLEAR_CM away from every house tile, from the current pose."""
+    core.update_odometer()
+    T = core.TILE_SIZE
+    near = [t for t in blocked if abs((t[0] + 0.5) * T - core.x) < 2 * T and abs((t[1] + 0.5) * T - core.y) < 2 * T]
+
+    def clear(h):
+        r = math.radians(h)
+        fx, fy, rx, ry = math.sin(r), math.cos(r), math.cos(r), -math.sin(r)
+        for lat, fwd in core.ROBOT_OUTLINE[2]:
+            px, py = core.x + lat * rx + fwd * fx, core.y + lat * ry + fwd * fy
+            for tx, ty in near:
+                dx = max(tx * T - px, 0.0, px - (tx + 1) * T)
+                dy = max(ty * T - py, 0.0, py - (ty + 1) * T)
+                if math.hypot(dx, dy) < POUR_TURN_CLEAR_CM:
+                    return False
+        return True
+
+    best, a = 0.0, 0.0
+    while a < POUR_TURN_DEG - 1e-6:
+        a = min(POUR_TURN_DEG, a + 5.0)
+        if not all(clear(heading + sign * b) for b in (a - 2.5, a)):
+            break
+        best = a
+    return best
 
 
 def spin_shift(tile, heading, blocked):

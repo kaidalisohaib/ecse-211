@@ -2,7 +2,25 @@
 
 Newest first. Group 13, ECSE 211 F26 final project.
 
-## 2026-11-25 (newest): side glance timing, side threshold, no Phase 2 S-curve
+## 2026-12-01 (newest): turn before the pour + review of the lab commits (cd2bc36..96bbc5f)
+
+Pulled 10 lab commits (2026-11-26): colour ports L3/R1, `LINE_THRESHOLD` 24, `SENSOR_SKEW_DEG` -0.5, wheel scales
+1.009/0.991 (drift fix), `TURRET_RIGHT_DEG` 90 (left still -110), stale-echo flush + back-up side recheck,
+`FORWARD_STOP_CM` 30, `EDGE_LANE_SHIFT_CM` 5, `ORIGIN_ARCS` False, `ARC_EVERY_TURN` False, `ARC_RADIUS_CM` 15.5,
+`ARC_MAX_DPS` 260, `CRUISE_DPS` 420, `TURN_DPS_MAX` 280, late edge shift on multi-tile drop-off runs, run logs.
+Sim with those (1t n150, turn off): 139/150, **6 P2 touch boards** (random-100, -13, -140, -149, -68, -99; was 0 on
+1a36573), P2 median 98 s. Not investigated yet.
+
+User: before dumping, turn right by X deg (30 by default) so more snow goes in the container. `POUR_TURN_DEG = 30`
+(phase2): side pours only; a left pour turns right (the bin behind the axle swings over the edge), a right pour
+turns left; turns back after the pour. First try touched a house on 7 more boards (the funnel's front corner
+swings into the house on the next tile along the edge: the robot parks close to it to centre the bin). Now
+`pour_turn_angle` turns less (5 deg steps) if the outline would come within `POUR_TURN_CLEAR_CM` (1) of a known
+house, printing it. `POUR_TURN_SEC_EST` 3.1 s added to the watchdog's finish estimate. Sim 1t n150: 140/150, the
+same touch boards as without the turn (5), P2 +3.1 s per run (median 100 s), random-23 122 s. sim/run_sim.py's
+pour check accepts 0..POUR_TURN_DEG of extra angle. Bench sim 10/10.
+
+## 2026-11-25: side glance timing, side threshold, no Phase 2 S-curve
 
 User (from the lab): (1) the side glance checks "at a bad timing when it's in between two houses"; (2) did we set
 `SENSOR_SKEW_DEG` to 0? (3) how many side samples: "at the exit it gets a false positive and thinks there is a
