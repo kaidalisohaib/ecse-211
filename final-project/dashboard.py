@@ -40,9 +40,10 @@ import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import jobs as jobs_mod
+import speaker as speaker_mod
 import tuning
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -503,6 +504,7 @@ class Hub:
         self.points = self._load_points()
         self.bench = jobs_mod.bench_test_names()
         self.steps = jobs_mod.bringup_steps()
+        self.speaker = speaker_mod.Speaker()
         threading.Thread(target=self._watchdog, daemon=True).start()
 
     def on_hw(self, ev):
@@ -733,6 +735,14 @@ class Hub:
             return {"ok": True}
         if cmd == "job":
             return self.start_job(str(q.get("name")), [str(a) for a in q.get("args", [])])
+        if cmd == "speaker_toggle":
+            return self.speaker.toggle(track=q.get("track"), loop=q.get("loop"))
+        if cmd == "speaker_select":
+            return self.speaker.select_track(str(q.get("track", "")))
+        if cmd == "speaker_loop":
+            return self.speaker.set_loop(bool(q.get("v")))
+        if cmd == "speaker_volume":
+            return self.speaker.set_volume(int(q.get("v", 80)))
         if cmd in ("drive", "jog", "motor_dps", "motor_power", "reset_enc"):
             return self.manual(cmd, q)
         return {"ok": False, "error": f"unknown command {cmd!r}"}
@@ -1141,6 +1151,7 @@ class Hub:
                 "message": self.message if time.time() - self.message_t < 15 else "",
                 "motors": {p: dict(m, role=roles_m.get(p, "")) for p, m in motors.items()},
                 "motor_roles": roles_m, "sensors": sensors, "steps": self.steps, "points": self.points,
+                "speaker": self.speaker.status(),
             }
             if self.hw.sim:
                 snap["sim_map"] = self.hw.map_name
@@ -1197,6 +1208,7 @@ class Hub:
         return {"n": n, "lines": lines[start - first:], "reset": since < first}
 
     def shutdown(self):
+        self.speaker.stop()
         with self.lock:
             job = self.job
         if job and job["proc"].poll() is None:
@@ -1314,7 +1326,8 @@ canvas.scope{width:100%;height:56px;display:block;margin-top:6px;background:var(
  <span id="simbar" class="grp" style="display:none"><span class="lbl">Map</span><select id="simmap"></select>
   <span class="lbl">Speed</span><select id="simspeed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option><option value="8">8x</option></select>
   <button id="simreset" style="margin:0" title="Forget this map's street map and the simulated robot's calibration (kept across restarts in sim/session/)">Reset sim files</button></span>
- <span class="grp"><button id="cbtn" style="margin:0" title="See and change every tunable constant of the robot code">Constants</button>
+ <span class="grp"><button id="spkbtn" style="margin:0" title="Turn the hamburger speaker music on or off">Music: Off</button>
+ <button id="cbtn" style="margin:0" title="See and change every tunable constant of the robot code">Constants</button>
  <button id="rel" style="margin:0" title="Stop reading the ports, so a script started over SSH can use the brick">Release hardware</button></span>
  <button id="stop" title="Stops the job or script, then brakes every motor (Esc)">STOP</button>
 </div>
@@ -1340,6 +1353,23 @@ canvas.scope{width:100%;height:56px;display:block;margin-top:6px;background:var(
    <button data-job="tile" data-args="1">1 tile forward</button><button data-job="tile" data-args="-1">1 tile back</button>
    <button data-job="turn" data-args="L">Turn left 90&deg;</button><button data-job="turn" data-args="R">Turn right 90&deg;</button>
    <div class="note">These use the robot code's own driving (odometry, ramps).</div>
+  </div>
+  <div class="card"><h3><span>Hamburger Speaker</span><span id="spk_st" class="dim">Off</span></h3>
+   <div style="display:flex;gap:6px;align-items:center">
+    <select id="spk_track" style="flex:1;min-width:0"></select>
+    <button id="spk_toggle" class="go" style="margin:0">Turn On</button>
+   </div>
+   <div style="display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap">
+    <label class="dim"><input type="checkbox" id="spk_loop" checked> Loop</label>
+    <label class="dim" style="display:flex;align-items:center;gap:6px;flex:1;min-width:120px">Vol <input type="range" id="spk_vol" min="0" max="100" value="80" style="flex:1;padding:0"><span id="spk_vol_v" class="num">80%</span></label>
+   </div>
+   <div class="sep"></div>
+   <div class="dim">Slot in downloaded audio (<code>final-project/music/</code>)</div>
+   <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
+    <input type="file" id="spk_file" accept=".wav,.mp3,.ogg,.flac,.m4a,.aac,.opus,audio/*" style="flex:1;min-width:0;font-size:11px">
+    <button id="spk_upload" style="margin:0">Add</button>
+   </div>
+   <div id="spk_err" class="note warn" style="display:none"></div>
   </div>
  </div>
  <div class="mapwrap"><label class="maptools" id="maptools" title="Tan houses and the grey robot are the simulator's truth: the robot can't see them. What the robot found is drawn in red/blue."><input type="checkbox" id="truth" checked> Show the simulator's truth (tan houses, grey robot). The robot only knows what it has found (red houses, blue robot).</label>
@@ -1375,6 +1405,19 @@ $('stop').onclick=stop;$('stop2').onclick=stop;
 document.querySelectorAll('[data-ph]').forEach(b=>b.onclick=()=>ctl({cmd:'phase',v:+b.dataset.ph}));
 document.querySelectorAll('[data-cm]').forEach(b=>b.onclick=()=>ctl({cmd:'colour_mode',v:b.dataset.cm}));
 $('rel').onclick=()=>ctl({cmd:'release',v:!(S&&S.released)});
+$('spkbtn').onclick=()=>ctl({cmd:'speaker_toggle',track:$('spk_track').value||null,loop:$('spk_loop').checked});
+$('spk_toggle').onclick=()=>ctl({cmd:'speaker_toggle',track:$('spk_track').value||null,loop:$('spk_loop').checked});
+$('spk_track').onchange=e=>{if(e.target.value)ctl({cmd:'speaker_select',track:e.target.value});e.target.blur();};
+$('spk_loop').onchange=e=>ctl({cmd:'speaker_loop',v:e.target.checked});
+$('spk_vol').oninput=e=>{$('spk_vol_v').textContent=e.target.value+'%';};
+$('spk_vol').onchange=e=>ctl({cmd:'speaker_volume',v:+e.target.value});
+async function uploadTrack(){const inp=$('spk_file'),f=inp.files&&inp.files[0];if(!f){say('Choose a downloaded audio file first');return;}
+ $('spk_upload').disabled=true;
+ try{const r=await tfetch('/api/speaker/upload?name='+encodeURIComponent(f.name),{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f},15000);
+  const j=await r.json();if(!j.ok)say(j.error||'upload failed');else{inp.value='';say('Added '+j.track+' to music/');}}
+ catch(e){say('upload failed: '+e);}
+ $('spk_upload').disabled=false;}
+$('spk_upload').onclick=uploadTrack;
 $('simmap').onchange=e=>{ctl({cmd:'sim_map',v:e.target.value});e.target.blur();};
 $('simspeed').onchange=e=>{ctl({cmd:'sim_speed',v:+e.target.value});e.target.blur();};
 $('step').onchange=e=>e.target.blur();
@@ -1600,6 +1643,23 @@ function render(){const s=S;const dis=!!s.busy;
  ask.querySelectorAll('button,input').forEach(e=>e.disabled=s.prompt==null);
  ['simmap','simspeed','simreset'].forEach(id=>$(id).disabled=!!s.job);
  $('rel').style.display=s.sim?'none':'';
+ const sp=s.speaker;
+ if(sp){
+  const on=!!sp.playing;
+  $('spkbtn').classList.toggle('on',on);
+  $('spkbtn').textContent=on?'Music: On':'Music: Off';
+  $('spk_toggle').textContent=on?'Turn Off':'Turn On';
+  $('spk_toggle').classList.toggle('go',!on);
+  $('spk_toggle').classList.toggle('on',on);
+  $('spk_st').textContent=on?('Playing'+(sp.backend?' ('+sp.backend+')':'')):'Off';
+  $('spk_st').className=on?'good':'dim';
+  const sel=$('spk_track'),tk=(sp.tracks||[]).join('\0');
+  if(sel.dataset.k!==tk){sel.dataset.k=tk;sel.innerHTML=sp.tracks.length?sp.tracks.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join(''):'<option value="">(no files in music/)</option>';}
+  if(document.activeElement!==sel&&sp.track)sel.value=sp.track;
+  if(document.activeElement!==$('spk_loop'))$('spk_loop').checked=!!sp.loop;
+  if(document.activeElement!==$('spk_vol')){$('spk_vol').value=String(sp.volume!=null?sp.volume:80);$('spk_vol_v').textContent=$('spk_vol').value+'%';}
+  const se=$('spk_err');if(sp.error){se.style.display='block';se.textContent=sp.error;}else{se.style.display='none';se.textContent='';}
+ }
  if(s.console_n!==conN)pullConsole();}
 let conN=0,conBusy=false;
 async function pullConsole(){if(conBusy)return;conBusy=true;try{const r=await tfetch('/api/console?since='+conN,{cache:'no-store'});const j=await r.json();const c=$('con');
@@ -1736,6 +1796,23 @@ def make_server(hub, args, code, frames):
         def do_POST(self):
             u = urlparse(self.path)
             try:
+                if u.path == "/api/speaker/upload":
+                    if not self._authed():
+                        self._send(401, b'{"error":"access code needed"}')
+                        return
+                    n = int(self.headers.get("Content-Length", "0") or 0)
+                    if n <= 0 or n > speaker_mod.MAX_UPLOAD_BYTES:
+                        self._send(400, json.dumps({"ok": False, "error": "file must be between 1 B and 50 MB"}).encode())
+                        return
+                    raw = self.rfile.read(n)
+                    q = parse_qs(u.query)
+                    fname = q.get("name", [""])[0] or unquote(self.headers.get("X-Filename", ""))
+                    try:
+                        saved = hub.speaker.save_track(fname, raw)
+                        self._send(200, json.dumps({"ok": True, "track": saved, "speaker": hub.speaker.status()}).encode())
+                    except (ValueError, OSError) as e:
+                        self._send(400, json.dumps({"ok": False, "error": str(e)}).encode())
+                    return
                 n = int(self.headers.get("Content-Length", "0") or 0)
                 body = self.rfile.read(min(n, 65536)).decode(errors="replace")
                 if u.path == "/login":
