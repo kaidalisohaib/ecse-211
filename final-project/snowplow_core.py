@@ -64,7 +64,7 @@ TRACK_WIDTH_CCW = 13.45       # Track width used for counter-clockwise (left) tu
 SENSOR_OFFSET_BY_PHASE = {1: -5.0, 2: -5.0}   # measured 2026-11-24: 5 cm behind the axle
 SENSOR_OFFSET = SENSOR_OFFSET_BY_PHASE[1]   # set by init_hardware(phase)
 SENSOR_SPACING = 14.0         # measured 2026-11-24: 14 cm centre-to-centre between the two colour sensors
-SENSOR_SKEW_DEG = -0.5        # Colour sensor bar angle bias (deg): + = left sensor triggers ahead of right
+SENSOR_SKEW_DEG = 0.75        # Colour sensor bar angle bias (deg): + = left sensor triggers ahead of right
                               # (fixes steady LEFT drift after snaps); - = right triggers ahead (fixes RIGHT drift)
 LINE_THRESHOLD = 24           # Reflected red below this = black line
 LINE_WINDOW_CM = 7.0          # Only look for a line within +-7.0 cm of where odometry expects it
@@ -99,14 +99,14 @@ MAX_LATERAL_STEER_DEG = 6.0   # Most the robot steers (deg) to get back onto its
 USE_TURRET = True             # Phase 1 hardware has the turret (TURRET_PORT)
 TURRET_GEAR_RATIO = 1.0       # motor degrees per turret degree
 TURRET_LEFT_DEG = -110.0      # Turret angle (deg) when looking left (replaces -90; tune for gear slack / cable)
-TURRET_RIGHT_DEG = 90.0       # Turret angle (deg) when looking right (above ~90 deg hits cable/stop on the robot)
+TURRET_RIGHT_DEG = 100.0       # Turret angle (deg) when looking right (above ~90 deg hits cable/stop on the robot)
 TURRET_DPS = 400              # Turret motor speed (deg/s)
 TURRET_SETTLE_TOL_DEG = 5.0   # The turret counts as arrived when within this many degrees of its target
 TURRET_MOVE_TIMEOUT_SEC = 1.0 # Stop waiting for the turret after this long (s), even if it isn't there yet
 SIDE_RECHECK_CM = 10.5        # Standing side read still below this after US_STALE_WAIT_SEC: back up to tile centre
 SIDE_RECHECK_BACK_CM = 8.0    # Distance (cm) to back up (= US_FORWARD_OFFSET_CM: puts turret on the tile centre)
 SIDE_RECHECK_DEG = 85.0       # Turret angle (deg, +- by side) used for the backed-up confirmation read
-US_STALE_WAIT_SEC = 0.85      # EV3 US on BrickPi3 holds a stale close echo up to ~0.9s after swinging into open space:
+US_STALE_WAIT_SEC = 1.0      # EV3 US on BrickPi3 holds a stale close echo up to ~0.9s after swinging into open space:
                               # hold turret sideways and wait this long before trusting a stationary side-wall reading
 GLANCE_WHILE_DRIVING = True   # side glances don't pause the drive loop (steering, odometry, line checks keep
                               # running while the turret swings out and back); False = old blocking glance
@@ -116,11 +116,11 @@ WALL_THRESHOLD_CM = 25.0      # Forward reading below this = house in the next t
 SIDE_WALL_THRESHOLD_CM = 22.0 # Side reading (glance or standing) below this = house beside the tile. A house beside
                               # reads ~13-17 cm (sim box houses: at most 19.6); at an exit, the corner of the last
                               # house (diagonally behind) can echo at ~24-26 cm, under the old shared 25 cm
-US_SCAN_SAMPLES = 5           # stationary scans: median of 5 = right even if 2 of the 5 are bad
+US_SCAN_SAMPLES = 7           # stationary scans: median of 5 = right even if 2 of the 5 are bad
 US_SCAN_EXTRA = 4             # ...and if those 5 disagree about wall/open (some below the house threshold, some
                               # above), take up to this many more before deciding (costs time only when unsure)
-US_GLANCE_SAMPLES = 3         # side glance while driving: 3 so the median can outvote one bad reading
-US_GLANCE_EXTRA = 2           # ...and up to this many more if those 3 disagree about house/open
+US_GLANCE_SAMPLES = 4         # side glance while driving: 3 so the median can outvote one bad reading
+US_GLANCE_EXTRA = 3           # ...and up to this many more if those 3 disagree about house/open
 US_FORWARD_WINDOW = 5         # forward watch: rolling median of the last N single readings
 US_SPACING_SEC = 0.015        # MEASURE (bench [3]): time between samples; less than the sensor's own update
                               # period just reads the same ping twice
@@ -156,7 +156,7 @@ OBSTACLE_MODE = "watch"       # Phase 1 transit: "watch" = turret looks forward 
 FIXED_US_ANGLE = None         # Phase 2: angle of a fixed ultrasonic (+90 right, -90 left), for the visualizer
 
 # ==================== PHASE 2 INTAKE & DUMP SETTINGS ====================
-ROLLER_SWEEP_POWER = -50      # Belt motor power (%) while sweeping: lab-tested 2026-11-22 (hardware tester "p -50").
+ROLLER_SWEEP_POWER = -65      # Belt motor power (%) while sweeping: lab-tested 2026-11-22 (hardware tester "p -50").
                               # Sign = intake direction. None = run at ROLLER_SWEEP_DPS instead
 ROLLER_SWEEP_DPS = 900        # only used when ROLLER_SWEEP_POWER is None
 ROLLER_POWER_LIMIT = 85       # Not used by the code at the moment
@@ -1447,7 +1447,7 @@ def drive_run(
 # Phase 2 can't turn in place next to a house, so it drives round the inside house corner on an arc. Slightly
 # inside the tile centreline: the funnel's outer tip and round back swing outward during the turn. Funnel,
 # ideal arc: clearance inside = radius - 12, outside 3.0 / 2.5 / 1.8 cm at 14 / 14.5 / 15.24; sim lowest 1.69 cm at 14.5.
-ARC_RADIUS_CM = 15.5          # axle path radius around the inside house corner (15.24 = tile centreline)
+ARC_RADIUS_CM = 15          # axle path radius around the inside house corner (15.24 = tile centreline)
 ARC_MAX_DPS = 260             # Speed cap (centre wheel dps) on tight corner arcs to prevent outer-wheel slip
 ARC_K_RADIAL_DEG_PER_CM = 4.0 # heading correction per cm off the arc
 ARC_MAX_CORR_DEG = 15.0       # Most heading correction (deg) used to stay on an arc
